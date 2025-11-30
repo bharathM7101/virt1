@@ -61,8 +61,9 @@ const Agent = ({
       setIsSpeaking(false);
     };
 
-    const onError = (error: Error) => {
-      console.log("Error:", error);
+    const onError = (error: any) => {
+      console.error("Vapi Error:", error);
+      console.error("Error details:", JSON.stringify(error, null, 2));
     };
 
     vapi.on("call-start", onCallStart);
@@ -115,28 +116,67 @@ const Agent = ({
   }, [messages, callStatus, feedbackId, interviewId, router, type, userId]);
 
   const handleCall = async () => {
-    setCallStatus(CallStatus.CONNECTING);
+    try {
+      setCallStatus(CallStatus.CONNECTING);
+      console.log("Interview type:", type);
 
-    if (type === "generate") {
-      await vapi.start(process.env.NEXT_PUBLIC_VAPI_WORKFLOW_ID!, {
-        variableValues: {
-          username: userName,
-          userid: userId,
-        },
-      });
-    } else {
-      let formattedQuestions = "";
-      if (questions) {
-        formattedQuestions = questions
-          .map((question) => `- ${question}`)
-          .join("\n");
+      if (type === "generate") {
+        const assistantId = process.env.NEXT_PUBLIC_VAPI_ASSISTANT_ID;
+        console.log("Generate type - using assistant ID:", assistantId);
+        if (!assistantId) {
+          console.error("VAPI_ASSISTANT_ID is not configured");
+          setCallStatus(CallStatus.INACTIVE);
+          return;
+        }
+        // For generate type, use the assistant with username/userid variables
+        await vapi.start(assistantId, {
+          variableValues: {
+            username: userName,
+            userid: userId,
+          },
+        });
+      } else {
+        const assistantId = process.env.NEXT_PUBLIC_VAPI_ASSISTANT_ID;
+        console.log("Using assistant ID:", assistantId);
+        
+        if (assistantId) {
+          // Use assistant ID from dashboard
+          let formattedQuestions = "";
+          if (questions) {
+            formattedQuestions = questions
+              .map((question) => `- ${question}`)
+              .join("\n");
+          }
+
+          console.log("Starting call with assistant ID and questions:", formattedQuestions);
+          await vapi.start(assistantId, {
+            variableValues: {
+              questions: formattedQuestions,
+            },
+          });
+        } else {
+          // Fallback to inline assistant configuration
+          let formattedQuestions = "";
+          if (questions) {
+            formattedQuestions = questions
+              .map((question) => `- ${question}`)
+              .join("\n");
+          }
+
+          await vapi.start(interviewer, {
+            variableValues: {
+              questions: formattedQuestions,
+            },
+          });
+        }
       }
-
-      await vapi.start(interviewer, {
-        variableValues: {
-          questions: formattedQuestions,
-        },
-      });
+    } catch (error: any) {
+      console.error("Error starting Vapi call:", error);
+      console.error("Error message:", error?.message);
+      console.error("Error response:", error?.response);
+      console.error("Full error:", JSON.stringify(error, null, 2));
+      setCallStatus(CallStatus.INACTIVE);
+      alert(`Failed to start the call: ${error?.message || 'Unknown error'}. Check console for details.`);
     }
   };
 
